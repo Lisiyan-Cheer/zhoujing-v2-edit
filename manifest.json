@@ -1,0 +1,9 @@
+{
+  "name": "周景·新篇 v2 审稿台",
+  "short_name": "周景v2审稿",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f4ee",
+  "theme_color": "#f7f4ee",
+  "lang": "zh-CN"
+}
