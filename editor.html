@@ -285,21 +285,30 @@
     }
 
     .outline-head {
-      list-style: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 9px 12px;
-      cursor: pointer;
-      user-select: none;
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--ink);
+      padding: 6px 10px 6px 12px;
     }
 
-    .outline-head::-webkit-details-marker {
-      display: none;
+    .outline-toggle {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 3px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      text-align: left;
     }
 
     .outline-title {
@@ -316,7 +325,7 @@
       transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .outline-box[open] .outline-arrow {
+    .outline-box.open .outline-arrow {
       transform: rotate(90deg);
     }
 
@@ -353,8 +362,13 @@
     }
 
     .outline-panel {
+      display: none;
       border-top: 1px solid var(--border);
       padding: 10px 12px 12px;
+    }
+
+    .outline-box.open .outline-panel {
+      display: block;
     }
 
     .outline-toolbar {
@@ -634,6 +648,23 @@
       color: var(--muted);
     }
 
+    .modal-copy-area {
+      width: 100%;
+      height: 180px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-subtle);
+      color: var(--ink);
+      padding: 10px;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.6;
+      resize: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
     .modal-actions {
       display: flex;
       justify-content: flex-end;
@@ -697,13 +728,15 @@
     </section>
 
     <article class="sheet">
-      <details class="outline-box" id="outlineBox">
-        <summary class="outline-head">
-          <span class="outline-title"><span class="outline-arrow">▸</span>本章定版章纲</span>
-          <span class="outline-meta" id="outlineMeta">点击展开</span>
+      <div class="outline-box" id="outlineBox">
+        <div class="outline-head">
+          <button type="button" class="outline-toggle" id="btnToggleOutline" aria-expanded="false">
+            <span class="outline-title"><span class="outline-arrow">▸</span>本章定版章纲</span>
+            <span class="outline-meta" id="outlineMeta">点击展开</span>
+          </button>
           <button type="button" class="outline-mini-btn" id="btnCopyOutlineTop">复制章纲</button>
-        </summary>
-        <div class="outline-panel">
+        </div>
+        <div class="outline-panel" id="outlinePanel">
           <div class="outline-toolbar">
             <span class="outline-hint" id="outlineDirtyHint">可直接修改章纲</span>
             <div style="display:flex;gap:6px;">
@@ -713,7 +746,7 @@
           </div>
           <textarea class="outline-editor" id="outlineEditor" spellcheck="false" placeholder="在此输入或修改本章章纲…"></textarea>
         </div>
-      </details>
+      </div>
 
       <div class="title-row">
         <input class="title-input" id="titleInput" type="text" placeholder="第N章 章节标题" spellcheck="false">
@@ -721,6 +754,7 @@
           <span id="syncBadge">正在同步书稿…</span>
           <span style="display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">
             <span id="milestoneSummary">每 500 字标线</span>
+            <button type="button" id="btnCopyBody" style="border:0;background:transparent;color:var(--accent);font-family:inherit;font-size:13px;font-weight:600;padding:0;cursor:pointer;">复制正文</button>
             <button type="button" id="btnReloadRemote" style="border:0;background:transparent;color:var(--accent);font-family:inherit;font-size:13px;font-weight:600;padding:0;cursor:pointer;">↻ 同步最新</button>
           </span>
         </div>
@@ -1192,24 +1226,115 @@
         $('outlineMeta').textContent = timeMatch ? timeMatch[1].trim() : '点击展开/编辑';
       }
 
+      function copyViaExecCommandSync(text) {
+        const prevX = window.scrollX;
+        const prevY = window.scrollY;
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('aria-hidden', 'true');
+        ta.setAttribute('inputmode', 'none');
+        ta.style.cssText = [
+          'position:fixed',
+          'top:0',
+          'left:0',
+          'width:2em',
+          'height:2em',
+          'padding:0',
+          'border:0',
+          'outline:none',
+          'box-shadow:none',
+          'background:transparent',
+          'color:transparent',
+          'font-size:16px',
+          'opacity:0.01',
+          'user-select:text',
+          '-webkit-user-select:text'
+        ].join(';');
+        document.body.appendChild(ta);
+
+        let ok = false;
+        try {
+          const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+          if (isIOS) {
+            ta.contentEditable = 'true';
+            ta.readOnly = false;
+            try { ta.focus({ preventScroll: true }); } catch (_) { ta.focus(); }
+            const range = document.createRange();
+            range.selectNodeContents(ta);
+            const sel = window.getSelection();
+            if (sel) {
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
+            ta.setSelectionRange(0, text.length);
+          } else {
+            try { ta.focus({ preventScroll: true }); } catch (_) { ta.focus(); }
+            ta.select();
+            ta.setSelectionRange(0, text.length);
+          }
+          ok = document.execCommand('copy');
+        } catch (_) {
+          ok = false;
+        } finally {
+          try { ta.blur(); } catch (_) {}
+          try {
+            const sel = window.getSelection();
+            if (sel) sel.removeAllRanges();
+          } catch (_) {}
+          document.body.removeChild(ta);
+          window.scrollTo(prevX, prevY);
+        }
+        return ok;
+      }
+
       async function copyTextSafe(text) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
+        // 先在同步点击手势内完成 execCommand 复制（规避 iOS/Telegram WebView 异步丢失手势）
+        const syncOk = copyViaExecCommandSync(text);
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           try {
             await navigator.clipboard.writeText(text);
             return true;
-          } catch (_) {}
+          } catch (_) {
+            return syncOk;
+          }
         }
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        let ok = false;
-        try { ok = document.execCommand('copy'); } catch (_) {}
-        document.body.removeChild(ta);
-        return ok;
+        return syncOk;
+      }
+
+      function showManualCopyModal(title, text) {
+        openModal(
+          title,
+          '当前环境限制了自动写入剪贴板，已为你全选下方内容，直接点“拷贝”即可：',
+          [
+            {
+              label: '全选',
+              onClick: () => {
+                const area = document.getElementById('manualCopyArea');
+                if (area) {
+                  area.focus();
+                  area.select();
+                  area.setSelectionRange(0, area.value.length);
+                }
+              }
+            },
+            { label: '关闭', primary: true, onClick: closeModal }
+          ]
+        );
+        const sheet = document.querySelector('#confirmModal .modal-sheet');
+        const oldArea = document.getElementById('manualCopyArea');
+        if (oldArea) oldArea.remove();
+        const area = document.createElement('textarea');
+        area.id = 'manualCopyArea';
+        area.className = 'modal-copy-area';
+        area.readOnly = true;
+        area.value = text;
+        sheet.insertBefore(area, $('modalActions'));
+        setTimeout(() => {
+          area.focus();
+          area.select();
+          try { area.setSelectionRange(0, area.value.length); } catch (_) {}
+        }, 40);
       }
 
       async function copyOutline(ev) {
@@ -1223,7 +1348,33 @@
           return;
         }
         const ok = await copyTextSafe(txt);
-        showToast(ok ? '已复制本章章纲' : '复制失败，请展开后长按全选复制');
+        if (ok) {
+          if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.impactOccurred === 'function') {
+            tg.HapticFeedback.impactOccurred('light');
+          }
+          showToast('已复制本章章纲');
+        } else {
+          showManualCopyModal('手动复制章纲', txt);
+        }
+      }
+
+      async function copyBodyText() {
+        const cleanTitle = (titleInput.value || '').trim();
+        const cleanBody = (bodyEditor.value || '').trim();
+        const full = cleanTitle ? (cleanTitle + '\n\n' + cleanBody) : cleanBody;
+        if (!full.trim()) {
+          showToast('当前正文为空');
+          return;
+        }
+        const ok = await copyTextSafe(full);
+        if (ok) {
+          if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.impactOccurred === 'function') {
+            tg.HapticFeedback.impactOccurred('light');
+          }
+          showToast('已复制本章正文');
+        } else {
+          showManualCopyModal('手动复制正文', full);
+        }
       }
 
       function loadChapterIntoEditor(idx) {
@@ -1520,6 +1671,8 @@
 
       // ---------- 回传 Mac（暂存 / 定稿） ----------
       function openModal(title, desc, buttons) {
+        const oldArea = document.getElementById('manualCopyArea');
+        if (oldArea) oldArea.remove();
         $('modalTitle').textContent = title;
         $('modalDesc').textContent = desc;
         const box = $('modalActions');
@@ -1651,9 +1804,13 @@
             {
               label: '复制全文',
               onClick: async () => {
-                await navigator.clipboard.writeText(finalFull + '\n');
-                closeModal();
-                showToast('已复制全文');
+                const ok = await copyTextSafe(finalFull + '\n');
+                if (ok) {
+                  closeModal();
+                  showToast('已复制全文');
+                } else {
+                  showManualCopyModal('手动复制全文', finalFull + '\n');
+                }
               }
             },
             {
@@ -1816,8 +1973,14 @@
         historyTimer = setTimeout(commitHistoryNow, 380);
       });
 
+      $('btnToggleOutline').addEventListener('click', () => {
+        const box = $('outlineBox');
+        const isOpen = box.classList.toggle('open');
+        $('btnToggleOutline').setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      });
       $('btnCopyOutlineTop').addEventListener('click', copyOutline);
       $('btnCopyOutlineInner').addEventListener('click', copyOutline);
+      $('btnCopyBody').addEventListener('click', copyBodyText);
       $('btnSaveOutline').addEventListener('click', () => sendBackToMac('outline'));
       $('btnJumpTop').addEventListener('click', () => {
         const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
