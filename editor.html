@@ -327,18 +327,103 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex: 1;
+      text-align: right;
     }
 
-    .outline-content {
+    .outline-mini-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.2;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .outline-mini-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .outline-panel {
       border-top: 1px solid var(--border);
-      padding: 11px 13px;
+      padding: 10px 12px 12px;
+    }
+
+    .outline-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .outline-hint {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .outline-editor {
+      width: 100%;
+      min-height: 220px;
+      max-height: 42vh;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--ink);
+      padding: 10px 11px;
+      font-family: inherit;
       font-size: 14px;
       line-height: 1.68;
+      resize: vertical;
+      outline: none;
+    }
+
+    .outline-editor:focus {
+      border-color: var(--accent);
+    }
+
+    .jump-floater {
+      position: fixed;
+      right: 10px;
+      bottom: calc(74px + env(safe-area-inset-bottom));
+      z-index: 42;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+      opacity: 0.9;
+    }
+
+    .jump-btn {
+      border: 0;
+      background: transparent;
       color: var(--ink);
-      max-height: 38vh;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 9px;
+      line-height: 1.1;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .jump-btn + .jump-btn {
+      border-top: 1px solid var(--border);
+    }
+
+    .jump-btn:active {
+      background: var(--surface-subtle);
     }
 
     .title-row {
@@ -612,12 +697,22 @@
     </section>
 
     <article class="sheet">
-      <details class="outline-box" id="outlineBox" hidden>
+      <details class="outline-box" id="outlineBox">
         <summary class="outline-head">
           <span class="outline-title"><span class="outline-arrow">▸</span>本章定版章纲</span>
           <span class="outline-meta" id="outlineMeta">点击展开</span>
+          <button type="button" class="outline-mini-btn" id="btnCopyOutlineTop">复制章纲</button>
         </summary>
-        <div class="outline-content" id="outlineContent"></div>
+        <div class="outline-panel">
+          <div class="outline-toolbar">
+            <span class="outline-hint" id="outlineDirtyHint">可直接修改章纲</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="outline-mini-btn" id="btnCopyOutlineInner">复制章纲</button>
+              <button type="button" class="outline-mini-btn primary" id="btnSaveOutline">保存章纲</button>
+            </div>
+          </div>
+          <textarea class="outline-editor" id="outlineEditor" spellcheck="false" placeholder="在此输入或修改本章章纲…"></textarea>
+        </div>
       </details>
 
       <div class="title-row">
@@ -638,6 +733,11 @@
       </div>
     </article>
   </main>
+
+  <div class="jump-floater" aria-label="页面快速跳转">
+    <button class="jump-btn" type="button" id="btnJumpTop" title="回到最上面">↑ 顶部</button>
+    <button class="jump-btn" type="button" id="btnJumpBottom" title="回到最下面">↓ 底部</button>
+  </div>
 
   <footer class="bottom-dock">
     <div class="dock-inner">
@@ -696,6 +796,7 @@
       const $ = id => document.getElementById(id);
       const titleInput = $('titleInput');
       const bodyEditor = $('bodyEditor');
+      const outlineEditor = $('outlineEditor');
       const editorMirror = $('editorMirror');
       const milestoneLayer = $('milestoneLayer');
       const editorStage = $('editorStage');
@@ -846,9 +947,13 @@
         showToast(`已自动排版（共 ${paragraphs.length} 段）`);
       }
 
-      // ---------- 撤回 / 前进 ----------
+      // ---------- 撤回 / 前进（覆盖标题、正文、章纲） ----------
       function snapshotState() {
-        return { title: titleInput.value, body: bodyEditor.value };
+        return {
+          title: titleInput.value,
+          body: bodyEditor.value,
+          outline: outlineEditor.value
+        };
       }
 
       function resetHistory() {
@@ -862,7 +967,7 @@
         historyTimer = null;
         const cur = snapshotState();
         const top = historyStack[historyPtr];
-        if (top && top.title === cur.title && top.body === cur.body) return;
+        if (top && top.title === cur.title && top.body === cur.body && top.outline === cur.outline) return;
         historyStack = historyStack.slice(0, historyPtr + 1);
         historyStack.push(cur);
         if (historyStack.length > 160) historyStack.shift();
@@ -882,6 +987,8 @@
         const st = historyStack[historyPtr];
         titleInput.value = st.title;
         bodyEditor.value = st.body;
+        outlineEditor.value = st.outline;
+        updateOutlineHeaderMeta();
         syncUndoButtons();
         persistLocalDraft();
         renderMirrorAndCounts();
@@ -894,6 +1001,8 @@
         const st = historyStack[historyPtr];
         titleInput.value = st.title;
         bodyEditor.value = st.body;
+        outlineEditor.value = st.outline;
+        updateOutlineHeaderMeta();
         syncUndoButtons();
         persistLocalDraft();
         renderMirrorAndCounts();
@@ -1049,13 +1158,18 @@
         if (!ch) return;
         const curTitle = titleInput.value;
         const curBody = bodyEditor.value;
-        const dirty = fullTextOf(curTitle, curBody) !== fullTextOf(ch.title, ch.body);
+        const curOutline = outlineEditor.value;
+        const bodyDirty = fullTextOf(curTitle, curBody) !== fullTextOf(ch.title, ch.body);
+        const outlineDirty = (curOutline || '').trim() !== (ch.outline || '').trim();
+        const dirty = bodyDirty || outlineDirty;
+        $('outlineDirtyHint').textContent = outlineDirty ? '章纲已修改 · 点右侧保存或随定稿写回 Mac' : '可直接修改章纲';
         try {
           if (dirty) {
             localStorage.setItem(LS_DRAFT_PREFIX + ch.n, JSON.stringify({
               baseSha: ch.sha256,
               title: curTitle,
               body: curBody,
+              outline: curOutline,
               savedAt: Date.now()
             }));
             $('syncBadge').textContent = '手机本地已自动保存 · 待回传 Mac';
@@ -1068,16 +1182,48 @@
         } catch (_) {}
       }
 
-      function formatOutlineDisplay(raw) {
-        if (!raw) return { summary: '', body: '' };
+      function updateOutlineHeaderMeta() {
+        const raw = (outlineEditor.value || '').trim();
+        if (!raw) {
+          $('outlineMeta').textContent = '点击展开填写';
+          return;
+        }
         const timeMatch = raw.match(/时间节点\*{0,2}[：:]\s*([^\n]+)/);
-        const summary = timeMatch ? timeMatch[1].trim() : '点击展开查看剧情拍子';
-        const cleaned = raw
-          .replace(/^###\s*[^\n]+\n+/, '')
-          .replace(/\*\*([^*]+)\*\*/g, '$1')
-          .replace(/`/g, '')
-          .trim();
-        return { summary, body: cleaned };
+        $('outlineMeta').textContent = timeMatch ? timeMatch[1].trim() : '点击展开/编辑';
+      }
+
+      async function copyTextSafe(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch (_) {}
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      async function copyOutline(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        const txt = (outlineEditor.value || '').trim();
+        if (!txt) {
+          showToast('当前章纲为空');
+          return;
+        }
+        const ok = await copyTextSafe(txt);
+        showToast(ok ? '已复制本章章纲' : '复制失败，请展开后长按全选复制');
       }
 
       function loadChapterIntoEditor(idx) {
@@ -1087,34 +1233,30 @@
         const ch = chapters[idx];
         let t = ch.title;
         let b = ch.body;
+        let o = ch.outline || '';
         let restored = false;
 
         try {
           const raw = localStorage.getItem(LS_DRAFT_PREFIX + ch.n);
           if (raw) {
             const saved = JSON.parse(raw);
-            if (saved && saved.baseSha === ch.sha256 && typeof saved.body === 'string') {
-              t = saved.title || t;
-              b = saved.body;
-              restored = fullTextOf(t, b) !== fullTextOf(ch.title, ch.body);
+            if (saved && saved.baseSha === ch.sha256) {
+              if (typeof saved.body === 'string') b = saved.body;
+              if (typeof saved.title === 'string' && saved.title) t = saved.title;
+              if (typeof saved.outline === 'string') o = saved.outline;
+              restored = (fullTextOf(t, b) !== fullTextOf(ch.title, ch.body)) || (o.trim() !== (ch.outline || '').trim());
             }
           }
         } catch (_) {}
 
         titleInput.value = t;
         bodyEditor.value = b;
+        outlineEditor.value = o;
+        updateOutlineHeaderMeta();
+        $('outlineDirtyHint').textContent = (o.trim() !== (ch.outline || '').trim())
+          ? '章纲已修改 · 点右侧保存或随定稿写回 Mac'
+          : '可直接修改章纲';
         $('reviewContent').textContent = ch.review || '本章暂无独立审稿报告。';
-
-        const outlineBox = $('outlineBox');
-        if (ch.outline && ch.outline.trim()) {
-          const parsed = formatOutlineDisplay(ch.outline);
-          $('outlineMeta').textContent = parsed.summary;
-          $('outlineContent').textContent = parsed.body;
-          outlineBox.hidden = false;
-        } else {
-          outlineBox.hidden = true;
-          outlineBox.open = false;
-        }
 
         $('syncBadge').textContent = restored
           ? '已恢复手机未提交修改'
@@ -1402,15 +1544,24 @@
         if (!ch) return;
         const cleanTitle = titleInput.value.trim();
         const cleanBody = bodyEditor.value.trim();
-        if (!cleanTitle || !cleanBody) {
+        const cleanOutline = outlineEditor.value.trim();
+
+        if (mode === 'outline') {
+          if (!cleanOutline) {
+            showToast('章纲内容不能为空');
+            return;
+          }
+        } else if (!cleanTitle || !cleanBody) {
           showToast('标题和正文不能为空');
           return;
         }
+
         const baseFull = fullTextOf(ch.title, ch.body);
-        const finalFull = fullTextOf(cleanTitle, cleanBody);
+        const finalFull = fullTextOf(cleanTitle || ch.title, cleanBody || ch.body);
         const baseSha = (await sha256Hex(baseFull)).slice(0, 16);
         const finalSha = (await sha256Hex(finalFull)).slice(0, 24);
-        const ops = buildDiffOps(baseFull, finalFull);
+        const ops = mode === 'outline' ? [] : buildDiffOps(baseFull, finalFull);
+        const outlineChanged = cleanOutline && cleanOutline !== (ch.outline || '').trim();
 
         const reqBytes = crypto.getRandomValues(new Uint8Array(10));
         const reqId = Array.from(reqBytes).map(b => b.toString(16).padStart(2, '0')).join('');
@@ -1423,15 +1574,17 @@
           s: finalSha,
           ops,
           reqId,
-          initData: (tg && tg.initData) ? tg.initData : ''
+          initData: (tg && tg.initData) ? tg.initData : '',
+          ...((mode === 'outline' || outlineChanged) ? { outline: cleanOutline } : {})
         };
 
         // 优先走 256 位端到端加密直连通道（支持气泡内联按钮，无需底部常驻键盘，且不限字数）
         if (activeKey && relayTopic) {
           const btnDraft = $('btnSaveDraft');
           const btnFinal = $('btnFinalize');
-          btnDraft.disabled = btnFinal.disabled = true;
-          showToast('正在加密同步回 Mac…');
+          const btnOut = $('btnSaveOutline');
+          btnDraft.disabled = btnFinal.disabled = btnOut.disabled = true;
+          showToast(mode === 'outline' ? '正在将章纲写回 Mac…' : '正在加密同步回 Mac…');
           try {
             const encWire = 'E1:' + await encryptBundle(packet, activeKey);
             const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(relayTopic)}`, {
@@ -1440,12 +1593,24 @@
             });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 
+            if (mode === 'outline') {
+              ch.outline = cleanOutline;
+              persistLocalDraft();
+              if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.notificationOccurred === 'function') {
+                tg.HapticFeedback.notificationOccurred('success');
+              }
+              showToast('章纲已保存回 Mac');
+              return;
+            }
+
+            if (outlineChanged) ch.outline = cleanOutline;
             if (tg && typeof tg.disableClosingConfirmation === 'function') tg.disableClosingConfirmation();
             try { localStorage.removeItem(LS_DRAFT_PREFIX + ch.n); } catch (_) {}
             ch.title = cleanTitle;
             ch.body = cleanBody;
             ch.sha256 = await sha256Hex(finalFull);
             if (mode === 'final') ch.status = 'final';
+            $('outlineDirtyHint').textContent = '可直接修改章纲';
             $('syncBadge').textContent = mode === 'final' ? '已发回 Mac 定稿落盘' : '已发回 Mac 审稿台';
             if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.notificationOccurred === 'function') {
               tg.HapticFeedback.notificationOccurred('success');
@@ -1458,7 +1623,7 @@
           } catch (_) {
             // 若直连网络抖动则自动回退下方通道
           } finally {
-            btnDraft.disabled = btnFinal.disabled = false;
+            btnDraft.disabled = btnFinal.disabled = btnOut.disabled = false;
           }
         }
 
@@ -1643,6 +1808,26 @@
 
       bodyEditor.addEventListener('input', onEditInput);
       titleInput.addEventListener('input', onEditInput);
+      outlineEditor.addEventListener('input', () => {
+        updateOutlineHeaderMeta();
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(persistLocalDraft, 160);
+        clearTimeout(historyTimer);
+        historyTimer = setTimeout(commitHistoryNow, 380);
+      });
+
+      $('btnCopyOutlineTop').addEventListener('click', copyOutline);
+      $('btnCopyOutlineInner').addEventListener('click', copyOutline);
+      $('btnSaveOutline').addEventListener('click', () => sendBackToMac('outline'));
+      $('btnJumpTop').addEventListener('click', () => {
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+      });
+      $('btnJumpBottom').addEventListener('click', () => {
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const maxH = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+        window.scrollTo({ top: maxH, behavior: reduce ? 'auto' : 'smooth' });
+      });
 
       $('btnFontDown').addEventListener('click', () => setFontSize(fontSize - 1));
       $('btnFontUp').addEventListener('click', () => setFontSize(fontSize + 1));
