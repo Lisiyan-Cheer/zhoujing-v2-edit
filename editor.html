@@ -272,6 +272,75 @@
       min-height: 70vh;
     }
 
+    .outline-box {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 14px;
+      overflow: hidden;
+    }
+
+    .outline-box[hidden] {
+      display: none;
+    }
+
+    .outline-head {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .outline-head::-webkit-details-marker {
+      display: none;
+    }
+
+    .outline-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .outline-arrow {
+      display: inline-block;
+      font-size: 13px;
+      color: var(--muted);
+      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .outline-box[open] .outline-arrow {
+      transform: rotate(90deg);
+    }
+
+    .outline-meta {
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .outline-content {
+      border-top: 1px solid var(--border);
+      padding: 11px 13px;
+      font-size: 14px;
+      line-height: 1.68;
+      color: var(--ink);
+      max-height: 38vh;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
     .title-row {
       border-bottom: 1px solid var(--border);
       padding-bottom: 10px;
@@ -543,6 +612,14 @@
     </section>
 
     <article class="sheet">
+      <details class="outline-box" id="outlineBox" hidden>
+        <summary class="outline-head">
+          <span class="outline-title"><span class="outline-arrow">▸</span>本章定版章纲</span>
+          <span class="outline-meta" id="outlineMeta">点击展开</span>
+        </summary>
+        <div class="outline-content" id="outlineContent"></div>
+      </details>
+
       <div class="title-row">
         <input class="title-input" id="titleInput" type="text" placeholder="第N章 章节标题" spellcheck="false">
         <div class="status-line">
@@ -623,6 +700,8 @@
 
       let chapters = [];
       let currentIdx = 0;
+      let activeKey = '';
+      let relayTopic = '';
       let historyStack = [];
       let historyPtr = -1;
       let historyTimer = null;
@@ -986,6 +1065,18 @@
         } catch (_) {}
       }
 
+      function formatOutlineDisplay(raw) {
+        if (!raw) return { summary: '', body: '' };
+        const timeMatch = raw.match(/时间节点\*{0,2}[：:]\s*([^\n]+)/);
+        const summary = timeMatch ? timeMatch[1].trim() : '点击展开查看剧情拍子';
+        const cleaned = raw
+          .replace(/^###\s*[^\n]+\n+/, '')
+          .replace(/\*\*([^*]+)\*\*/g, '$1')
+          .replace(/`/g, '')
+          .trim();
+        return { summary, body: cleaned };
+      }
+
       function loadChapterIntoEditor(idx) {
         if (idx < 0 || idx >= chapters.length) return;
         currentIdx = idx;
@@ -1010,6 +1101,18 @@
         titleInput.value = t;
         bodyEditor.value = b;
         $('reviewContent').textContent = ch.review || '本章暂无独立审稿报告。';
+
+        const outlineBox = $('outlineBox');
+        if (ch.outline && ch.outline.trim()) {
+          const parsed = formatOutlineDisplay(ch.outline);
+          $('outlineMeta').textContent = parsed.summary;
+          $('outlineContent').textContent = parsed.body;
+          outlineBox.hidden = false;
+        } else {
+          outlineBox.hidden = true;
+          outlineBox.open = false;
+        }
+
         $('syncBadge').textContent = restored
           ? '已恢复手机未提交修改'
           : (ch.status === 'final' ? '已定稿（与 Mac 一致）' : '审稿台初稿（与 Mac 一致）');
@@ -1129,6 +1232,47 @@
 
         const jsonBytes = await inflateRaw(ptComp);
         return JSON.parse(new TextDecoder().decode(jsonBytes));
+      }
+
+      async function encryptBundle(obj, b64Key) {
+        const master = b64UrlToBytes(b64Key);
+        if (master.length !== 32) throw new Error('密钥长度无效');
+        const ptComp = await deflateRaw(new TextEncoder().encode(JSON.stringify(obj)));
+        const nonce = crypto.getRandomValues(new Uint8Array(16));
+
+        const encInfo = new TextEncoder().encode('zj-enc-v1');
+        const macInfo = new TextEncoder().encode('zj-mac-v1');
+        const kEnc = await hmacSha256(master, encInfo);
+        const kMac = await hmacSha256(master, macInfo);
+
+        const ct = new Uint8Array(ptComp.length);
+        const blocks = Math.ceil(ptComp.length / 32);
+        const ctrBuf = new Uint8Array(20);
+        ctrBuf.set(nonce, 0);
+
+        for (let b = 0; b < blocks; b++) {
+          ctrBuf[16] = (b >>> 24) & 0xff;
+          ctrBuf[17] = (b >>> 16) & 0xff;
+          ctrBuf[18] = (b >>> 8) & 0xff;
+          ctrBuf[19] = b & 0xff;
+          const ks = await hmacSha256(kEnc, ctrBuf);
+          const base = b * 32;
+          const lim = Math.min(32, ptComp.length - base);
+          for (let i = 0; i < lim; i++) {
+            ct[base + i] = ptComp[base + i] ^ ks[i];
+          }
+        }
+
+        const macInput = new Uint8Array(16 + ct.length);
+        macInput.set(nonce, 0);
+        macInput.set(ct, 16);
+        const tag = await hmacSha256(kMac, macInput);
+
+        const full = new Uint8Array(16 + 32 + ct.length);
+        full.set(nonce, 0);
+        full.set(tag, 16);
+        full.set(ct, 48);
+        return bytesToB64Url(full);
       }
 
       // ---------- 段落 + 字符级精确差分编码 ----------
@@ -1265,23 +1409,66 @@
         const finalSha = (await sha256Hex(finalFull)).slice(0, 24);
         const ops = buildDiffOps(baseFull, finalFull);
 
+        const reqBytes = crypto.getRandomValues(new Uint8Array(10));
+        const reqId = Array.from(reqBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+
         const packet = {
-          v: 1,
+          v: 2,
           m: mode,
           n: ch.n,
           b: baseSha,
           s: finalSha,
-          ops
+          ops,
+          reqId,
+          initData: (tg && tg.initData) ? tg.initData : ''
         };
+
+        // 优先走 256 位端到端加密直连通道（支持气泡内联按钮，无需底部常驻键盘，且不限字数）
+        if (activeKey && relayTopic) {
+          const btnDraft = $('btnSaveDraft');
+          const btnFinal = $('btnFinalize');
+          btnDraft.disabled = btnFinal.disabled = true;
+          showToast('正在加密同步回 Mac…');
+          try {
+            const encWire = 'E1:' + await encryptBundle(packet, activeKey);
+            const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(relayTopic)}`, {
+              method: 'POST',
+              body: encWire
+            });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+            if (tg && typeof tg.disableClosingConfirmation === 'function') tg.disableClosingConfirmation();
+            try { localStorage.removeItem(LS_DRAFT_PREFIX + ch.n); } catch (_) {}
+            ch.title = cleanTitle;
+            ch.body = cleanBody;
+            ch.sha256 = await sha256Hex(finalFull);
+            if (mode === 'final') ch.status = 'final';
+            $('syncBadge').textContent = mode === 'final' ? '已发回 Mac 定稿落盘' : '已发回 Mac 审稿台';
+            if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.notificationOccurred === 'function') {
+              tg.HapticFeedback.notificationOccurred('success');
+            }
+            showToast(mode === 'final' ? '已确认定稿，Mac 正在落盘' : '已暂存回 Mac 审稿台');
+            if (tg && typeof tg.close === 'function' && mode === 'final') {
+              setTimeout(() => tg.close(), 550);
+            }
+            return;
+          } catch (_) {
+            // 若直连网络抖动则自动回退下方通道
+          } finally {
+            btnDraft.disabled = btnFinal.disabled = false;
+          }
+        }
+
         const comp = await deflateRaw(new TextEncoder().encode(JSON.stringify(packet)));
         const wire = 'Z1:' + bytesToB64Url(comp);
 
         if (tg && tg.initData && wire.length <= 4096) {
-          // 清理本地 dirty 标记，防止关闭弹窗拦截
-          if (typeof tg.disableClosingConfirmation === 'function') tg.disableClosingConfirmation();
-          try { localStorage.removeItem(LS_DRAFT_PREFIX + ch.n); } catch (_) {}
-          tg.sendData(wire);
-          return;
+          try {
+            if (typeof tg.disableClosingConfirmation === 'function') tg.disableClosingConfirmation();
+            try { localStorage.removeItem(LS_DRAFT_PREFIX + ch.n); } catch (_) {}
+            tg.sendData(wire);
+            return;
+          } catch (_) {}
         }
 
         // 超长改写或浏览器直接打开时的兜底分享/下载
@@ -1369,6 +1556,7 @@
         } else {
           try { key = localStorage.getItem(LS_KEY) || ''; } catch (_) {}
         }
+        activeKey = key;
 
         // 本地测试支持（?local=1 或 #demo=1）
         const urlParams = new URLSearchParams(location.search);
@@ -1395,6 +1583,7 @@
       }
 
       function mountBundle(bundle, targetChapterNum) {
+        relayTopic = bundle.relayTopic || '';
         chapters = Array.isArray(bundle.chapters) ? bundle.chapters : [];
         if (!chapters.length) {
           $('syncBadge').textContent = '当前暂无可编辑章节';
