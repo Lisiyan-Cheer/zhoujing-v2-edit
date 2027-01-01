@@ -1075,7 +1075,7 @@
         const density = stats.pure > 0 ? (stats.deCount / (stats.pure / 1000)).toFixed(1) : '0.0';
         const lines = body.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
         const lastLine = lines.length ? lines[lines.length - 1] : '';
-        const quoteEnd = /[”』」]$/.test(lastLine);
+        const hasSummaryCliche = /新生活|新的开始|拉开帷幕|悄然展开|拭目以待|未来可期|一切才刚刚开始/.test(lastLine);
 
         const hits = [];
         const occupied = new Uint8Array(body.length);
@@ -1112,9 +1112,9 @@
 
         const r2 = document.createElement('div');
         r2.className = 'check-row';
-        r2.textContent = quoteEnd
-          ? `章末对话收尾：正常（${lastLine.slice(-22)}）`
-          : `章末非引号收尾：请核对末句（${lastLine.slice(-22) || '空'}）`;
+        r2.textContent = hasSummaryCliche
+          ? `章末疑似总结预告腔，建议停在具体钩子上（${lastLine.slice(-22)}）`
+          : `章末收束：自然利落（…${lastLine.slice(-22) || '空'}）`;
         box.appendChild(r2);
 
         const r3 = document.createElement('div');
