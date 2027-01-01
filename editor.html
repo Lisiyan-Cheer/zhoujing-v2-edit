@@ -1,0 +1,1490 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>章间编辑台</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #f3f4f6;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --ink: #18181b;
+      --muted: #52525b;
+      --border: #e4e4e7;
+      --accent: #0f766e;
+      --accent-ink: #ffffff;
+      --milestone: #ea580c;
+      --milestone-line: rgba(234, 88, 12, 0.58);
+      --milestone-bg: #fff7ed;
+      --danger: #b91c1c;
+      --warn-bg: #fef3c7;
+      --warn-ink: #92400e;
+      --editor-size: 18px;
+      --editor-lh: 2.38;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0f1115;
+      --surface: #171a20;
+      --surface-subtle: #1f232b;
+      --ink: #f4f4f5;
+      --muted: #a1a1aa;
+      --border: #2a2f3a;
+      --accent: #14b8a6;
+      --accent-ink: #042f2e;
+      --milestone: #fb923c;
+      --milestone-line: rgba(251, 146, 60, 0.56);
+      --milestone-bg: #271a12;
+      --danger: #f87171;
+      --warn-bg: #2e2310;
+      --warn-ink: #fcd34d;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-variant-numeric: tabular-nums;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+    }
+
+    .topbar-inner {
+      max-width: 720px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .chapter-select {
+      background-color: var(--surface-subtle);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      max-width: 168px;
+      cursor: pointer;
+    }
+
+    .count-readout {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .count-main {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .count-sub {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .tool-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    .seg-box {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 6px 10px;
+      cursor: pointer;
+      line-height: 1.2;
+      transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .seg-btn + .seg-btn {
+      border-left: 1px solid var(--border);
+    }
+
+    .seg-btn.active {
+      background: var(--ink);
+      color: var(--surface);
+    }
+
+    .seg-label {
+      font-size: 13px;
+      color: var(--muted);
+      padding: 0 6px;
+      min-width: 28px;
+      text-align: center;
+      user-select: none;
+    }
+
+    .action-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.2;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .action-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    .action-btn:disabled {
+      opacity: 0.36;
+      cursor: not-allowed;
+    }
+
+    .action-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .workspace {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 12px 10px calc(136px + env(safe-area-inset-bottom));
+    }
+
+    .drawer {
+      display: none;
+      position: sticky;
+      top: calc(92px + env(safe-area-inset-top));
+      z-index: 35;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.1);
+    }
+
+    .drawer.open {
+      display: block;
+    }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .drawer h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .drawer-body {
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--ink);
+      max-height: 38vh;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .check-row {
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .check-row:last-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .hit-link {
+      display: inline-block;
+      border: 1px solid var(--border);
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      border-radius: 6px;
+      padding: 3px 8px;
+      margin: 4px 6px 2px 0;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .sheet {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 16px 36px;
+      min-height: 70vh;
+    }
+
+    .title-row {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+    }
+
+    .title-input {
+      width: 100%;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.4;
+      padding: 2px 0;
+    }
+
+    .status-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .status-line span:first-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .editor-stage {
+      display: grid;
+      position: relative;
+      width: 100%;
+    }
+
+    .editor-mirror,
+    .body-editor {
+      grid-area: 1 / 1 / 2 / 2;
+      width: 100%;
+      min-height: 62vh;
+      font-family: inherit;
+      font-size: var(--editor-size);
+      font-weight: 400;
+      line-height: var(--editor-lh);
+      letter-spacing: 0.01em;
+      padding: 6px 0 56px;
+      margin: 0;
+      border: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: break-word;
+    }
+
+    .editor-mirror {
+      visibility: hidden;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .ms-pin {
+      display: inline;
+      width: 0;
+      padding: 0;
+      margin: 0;
+      border: 0;
+      font-size: inherit;
+      line-height: inherit;
+    }
+
+    .milestone-layer {
+      grid-area: 1 / 1 / 2 / 2;
+      position: relative;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      user-select: none;
+      overflow: visible;
+      z-index: 2;
+    }
+
+    .ms-line {
+      position: absolute;
+      left: -2px;
+      right: -2px;
+      height: 0;
+      border-top: 1.5px dashed var(--milestone-line);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ms-label {
+      background: var(--milestone-bg);
+      color: var(--milestone);
+      border: 1px solid var(--milestone-line);
+      border-radius: 999px;
+      padding: 0 8px;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 16px;
+      height: 17px;
+      transform: translateY(-50%);
+      white-space: nowrap;
+    }
+
+    .body-editor {
+      position: relative;
+      z-index: 3;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--ink);
+      overflow: hidden;
+      height: 100%;
+    }
+
+    .bottom-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 45;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    }
+
+    .dock-inner {
+      max-width: 720px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .dock-left,
+    .dock-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      top: calc(96px + env(safe-area-inset-top));
+      transform: translateX(-50%);
+      background: var(--ink);
+      color: var(--surface);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 70;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 0.96;
+    }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(0, 0, 0, 0.48);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-sheet {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      max-width: 400px;
+      width: 100%;
+      padding: 18px;
+    }
+
+    .modal-sheet h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+    }
+
+    .modal-sheet p {
+      margin: 0 0 14px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .seg-btn, .action-btn, .toast {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="bar-row">
+        <select class="chapter-select" id="chapterSelect" aria-label="切换章节">
+          <option value="0">加载章节中…</option>
+        </select>
+        <div class="count-readout">
+          <span class="count-main" id="fanqieCount">0 字</span>
+          <span class="count-sub" id="pureCount">纯字 0</span>
+        </div>
+      </div>
+
+      <div class="bar-row">
+        <div class="tool-group">
+          <div class="seg-box" role="group" aria-label="字号调节">
+            <button class="seg-btn" type="button" id="btnFontDown">A-</button>
+            <span class="seg-label" id="fontReadout">18</span>
+            <button class="seg-btn" type="button" id="btnFontUp">A+</button>
+          </div>
+          <button class="action-btn" type="button" id="btnFormat">自动排版</button>
+        </div>
+
+        <div class="seg-box" role="tablist" aria-label="辅助面板">
+          <button class="seg-btn" type="button" id="tabReview">审稿</button>
+          <button class="seg-btn" type="button" id="tabCheck">体检</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="drawer" id="drawerReview" aria-label="审稿意见">
+      <div class="drawer-head">
+        <h2>独立审稿意见</h2>
+        <button class="action-btn" type="button" data-close-drawer>收起</button>
+      </div>
+      <div class="drawer-body" id="reviewContent">暂无本章审稿记录。</div>
+    </section>
+
+    <section class="drawer" id="drawerCheck" aria-label="正文体检">
+      <div class="drawer-head">
+        <h2>正文体检与警告词定位</h2>
+        <button class="action-btn" type="button" data-close-drawer>收起</button>
+      </div>
+      <div class="drawer-body" id="checkContent" style="white-space:normal;"></div>
+    </section>
+
+    <article class="sheet">
+      <div class="title-row">
+        <input class="title-input" id="titleInput" type="text" placeholder="第N章 章节标题" spellcheck="false">
+        <div class="status-line">
+          <span id="syncBadge">正在同步书稿…</span>
+          <span id="milestoneSummary">每 500 字标线</span>
+        </div>
+      </div>
+
+      <div class="editor-stage" id="editorStage">
+        <div class="editor-mirror" id="editorMirror" aria-hidden="true"></div>
+        <div class="milestone-layer" id="milestoneLayer" aria-hidden="true"></div>
+        <textarea class="body-editor" id="bodyEditor" spellcheck="false" placeholder="在此输入或修改小说正文…"></textarea>
+      </div>
+    </article>
+  </main>
+
+  <footer class="bottom-dock">
+    <div class="dock-inner">
+      <div class="dock-left">
+        <button class="action-btn" type="button" id="btnUndo" disabled>↶ 撤回</button>
+        <button class="action-btn" type="button" id="btnRedo" disabled>↷ 前进</button>
+      </div>
+      <div class="dock-right">
+        <button class="action-btn" type="button" id="btnSaveDraft">暂存审稿台</button>
+        <button class="action-btn primary" type="button" id="btnFinalize">确认定稿</button>
+      </div>
+    </div>
+  </footer>
+
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <h2 id="modalTitle">确认定稿并写回 Mac</h2>
+      <p id="modalDesc">定稿后将直接写入正式章节目录，同时在本地保留备份。</p>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+      if (tg) {
+        try {
+          tg.ready();
+          tg.expand();
+          if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes();
+          if (tg.colorScheme === 'dark') {
+            document.documentElement.setAttribute('data-theme', 'dark');
+          }
+          tg.onEvent && tg.onEvent('themeChanged', () => {
+            if (tg.colorScheme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+            else document.documentElement.removeAttribute('data-theme');
+          });
+        } catch (_) {}
+      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+
+      const REPO = 'Lisiyan-Cheer/zhoujing-v2-edit';
+      const STATE_PATH = 'sync/state.enc';
+      const LS_KEY = 'zj2_miniapp_key_v1';
+      const LS_FONT = 'zj2_miniapp_font_v1';
+      const LS_DRAFT_PREFIX = 'zj2_miniapp_draft_v1_';
+
+      const WARNING_WORDS = [
+        '洗得发白', '磨得发亮', '岁月感', '掉漆', '陈年', '陈旧',
+        '斑驳', '发白', '泛黄', '起球', '老', '旧'
+      ];
+
+      const $ = id => document.getElementById(id);
+      const titleInput = $('titleInput');
+      const bodyEditor = $('bodyEditor');
+      const editorMirror = $('editorMirror');
+      const milestoneLayer = $('milestoneLayer');
+      const editorStage = $('editorStage');
+      const chapterSelect = $('chapterSelect');
+
+      let chapters = [];
+      let currentIdx = 0;
+      let historyStack = [];
+      let historyPtr = -1;
+      let historyTimer = null;
+      let saveTimer = null;
+      let rafId = 0;
+      let fontSize = 18;
+      let activeDrawer = '';
+
+      function showToast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.remove('show'), 2100);
+      }
+
+      // ---------- 番茄字数统计 & 500 字锚点切分 ----------
+      // 规则：汉字=1，标点=1，空格/换行=0，省略号（…… 或单个 …）=2
+      function analyzeBody(text) {
+        const chars = Array.from(text || '');
+        const len = chars.length;
+        let fanqie = 0;
+        let pure = 0;
+        let deCount = 0;
+        let nextMilestone = 500;
+        const segments = [];
+        let segStart = 0;
+
+        for (let i = 0; i < len; i++) {
+          const ch = chars[i];
+          if (/\s/.test(ch)) continue;
+          if (ch === '…') {
+            if (i + 1 < len && chars[i + 1] === '…') {
+              i++;
+            }
+            fanqie += 2;
+          } else {
+            fanqie += 1;
+            if (/[\p{L}\p{N}]/u.test(ch)) {
+              pure += 1;
+              if (ch === '的') deCount += 1;
+            }
+          }
+
+          if (fanqie >= nextMilestone) {
+            const slice = chars.slice(segStart, i + 1).join('');
+            segments.push({ text: slice, milestone: nextMilestone });
+            segStart = i + 1;
+            nextMilestone += 500;
+          }
+        }
+        if (segStart < len) {
+          segments.push({ text: chars.slice(segStart).join(''), milestone: 0 });
+        }
+        return { fanqie, pure, deCount, segments };
+      }
+
+      function escapeHtml(str) {
+        return str
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      function renderMirrorAndCounts() {
+        const body = bodyEditor.value || '';
+        const res = analyzeBody(body);
+
+        $('fanqieCount').textContent = `${res.fanqie.toLocaleString()} 字`;
+        $('pureCount').textContent = `纯字 ${res.pure.toLocaleString()}`;
+
+        const milestoneCount = Math.floor(res.fanqie / 500);
+        $('milestoneSummary').textContent = milestoneCount > 0
+          ? `已标 ${milestoneCount} 条 500 字线`
+          : '满 500 字显示橙色虚线';
+
+        let html = '';
+        for (const seg of res.segments) {
+          html += escapeHtml(seg.text);
+          if (seg.milestone > 0) {
+            html += `<span class="ms-pin" data-m="${seg.milestone}">&#8203;</span>`;
+          }
+        }
+        // 保持末尾换行与 textarea 高度严格一致
+        html += '\n';
+        editorMirror.innerHTML = html;
+
+        cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(layoutMilestoneLines);
+
+        if (activeDrawer === 'check') {
+          renderCheckDrawer(res);
+        }
+      }
+
+      function layoutMilestoneLines() {
+        const pins = editorMirror.querySelectorAll('.ms-pin');
+        if (!pins.length) {
+          milestoneLayer.innerHTML = '';
+          return;
+        }
+        const stageRect = editorStage.getBoundingClientRect();
+        const computed = window.getComputedStyle(bodyEditor);
+        const lh = parseFloat(computed.lineHeight) || (fontSize * 2.38);
+        let overlayHtml = '';
+
+        pins.forEach(pin => {
+          const m = pin.getAttribute('data-m');
+          const rect = pin.getBoundingClientRect();
+          if (!rect.height && !rect.top) return;
+          const lineCenterY = (rect.top - stageRect.top) + (rect.height * 0.5);
+          const yLine = Math.round(lineCenterY + (lh * 0.5));
+          overlayHtml += `<div class="ms-line" style="top:${yLine}px;"><span class="ms-label">${Number(m).toLocaleString()} 字</span></div>`;
+        });
+        milestoneLayer.innerHTML = overlayHtml;
+      }
+
+      // ---------- 自动排版 ----------
+      function autoTypeset() {
+        const rawTitle = titleInput.value.trim().replace(/\s+/g, ' ');
+        const rawBody = bodyEditor.value || '';
+        const paragraphs = rawBody
+          .split(/\r?\n/)
+          .map(line => line.replace(/^[\s\u3000]+|[\s\u3000]+$/g, ''))
+          .filter(line => line.length > 0)
+          .map(line => line.replace(/([\u4e00-\u9fff，。！？；：“”‘’（）《》、])[ \t]+([\u4e00-\u9fff，。！？；：“”‘’（）《》、])/g, '$1$2'));
+
+        const formattedBody = paragraphs.join('\n\n');
+        if (formattedBody === rawBody && rawTitle === titleInput.value) {
+          showToast('当前排版已整齐');
+          return;
+        }
+        commitHistoryNow();
+        titleInput.value = rawTitle;
+        bodyEditor.value = formattedBody;
+        commitHistoryNow();
+        persistLocalDraft();
+        renderMirrorAndCounts();
+        showToast(`已自动排版（共 ${paragraphs.length} 段）`);
+      }
+
+      // ---------- 撤回 / 前进 ----------
+      function snapshotState() {
+        return { title: titleInput.value, body: bodyEditor.value };
+      }
+
+      function resetHistory() {
+        historyStack = [snapshotState()];
+        historyPtr = 0;
+        syncUndoButtons();
+      }
+
+      function commitHistoryNow() {
+        clearTimeout(historyTimer);
+        historyTimer = null;
+        const cur = snapshotState();
+        const top = historyStack[historyPtr];
+        if (top && top.title === cur.title && top.body === cur.body) return;
+        historyStack = historyStack.slice(0, historyPtr + 1);
+        historyStack.push(cur);
+        if (historyStack.length > 160) historyStack.shift();
+        else historyPtr++;
+        syncUndoButtons();
+      }
+
+      function syncUndoButtons() {
+        $('btnUndo').disabled = historyPtr <= 0;
+        $('btnRedo').disabled = historyPtr >= historyStack.length - 1;
+      }
+
+      function undo() {
+        if (historyTimer) commitHistoryNow();
+        if (historyPtr <= 0) return;
+        historyPtr--;
+        const st = historyStack[historyPtr];
+        titleInput.value = st.title;
+        bodyEditor.value = st.body;
+        syncUndoButtons();
+        persistLocalDraft();
+        renderMirrorAndCounts();
+        showToast('已撤回');
+      }
+
+      function redo() {
+        if (historyPtr >= historyStack.length - 1) return;
+        historyPtr++;
+        const st = historyStack[historyPtr];
+        titleInput.value = st.title;
+        bodyEditor.value = st.body;
+        syncUndoButtons();
+        persistLocalDraft();
+        renderMirrorAndCounts();
+        showToast('已前进');
+      }
+
+      // ---------- 字号 ----------
+      function setFontSize(next, save = true) {
+        fontSize = Math.max(15, Math.min(26, Number(next) || 18));
+        document.documentElement.style.setProperty('--editor-size', fontSize + 'px');
+        $('fontReadout').textContent = String(fontSize);
+        if (save) {
+          try { localStorage.setItem(LS_FONT, String(fontSize)); } catch (_) {}
+        }
+        renderMirrorAndCounts();
+      }
+
+      // ---------- 审稿与零 Token 体检抽屉 ----------
+      function toggleDrawer(which) {
+        if (activeDrawer === which) {
+          closeDrawers();
+          return;
+        }
+        activeDrawer = which;
+        $('drawerReview').classList.toggle('open', which === 'review');
+        $('drawerCheck').classList.toggle('open', which === 'check');
+        $('tabReview').classList.toggle('active', which === 'review');
+        $('tabCheck').classList.toggle('active', which === 'check');
+        if (which === 'check') {
+          renderCheckDrawer(analyzeBody(bodyEditor.value));
+        }
+      }
+
+      function closeDrawers() {
+        activeDrawer = '';
+        $('drawerReview').classList.remove('open');
+        $('drawerCheck').classList.remove('open');
+        $('tabReview').classList.remove('active');
+        $('tabCheck').classList.remove('active');
+      }
+
+      function measureCharY(charIndex) {
+        const body = bodyEditor.value || '';
+        const savedHtml = editorMirror.innerHTML;
+        editorMirror.innerHTML = escapeHtml(body.slice(0, charIndex)) + '<span id="jumpPin">&#8203;</span>' + escapeHtml(body.slice(charIndex)) + '\n';
+        const pin = document.getElementById('jumpPin');
+        const y = pin ? (pin.getBoundingClientRect().top + window.scrollY) : 0;
+        editorMirror.innerHTML = savedHtml;
+        return y;
+      }
+
+      function jumpToRange(start, end) {
+        const targetPinY = measureCharY(start);
+        bodyEditor.setSelectionRange(start, end);
+        try {
+          bodyEditor.focus({ preventScroll: true });
+        } catch (_) {
+          bodyEditor.focus();
+        }
+        const drawerEl = activeDrawer === 'check' ? $('drawerCheck') : null;
+        const headerBottom = (drawerEl && drawerEl.classList.contains('open'))
+          ? drawerEl.getBoundingClientRect().bottom
+          : document.querySelector('.topbar').getBoundingClientRect().bottom;
+        const desiredY = Math.max(0, targetPinY - headerBottom - 44);
+        window.scrollTo({ top: desiredY, behavior: 'smooth' });
+      }
+
+      function renderCheckDrawer(stats) {
+        const body = bodyEditor.value || '';
+        const density = stats.pure > 0 ? (stats.deCount / (stats.pure / 1000)).toFixed(1) : '0.0';
+        const lines = body.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        const lastLine = lines.length ? lines[lines.length - 1] : '';
+        const quoteEnd = /[”』」]$/.test(lastLine);
+
+        const hits = [];
+        const occupied = new Uint8Array(body.length);
+        for (const w of WARNING_WORDS) {
+          let idx = 0;
+          while ((idx = body.indexOf(w, idx)) !== -1) {
+            let overlap = false;
+            for (let k = idx; k < idx + w.length; k++) {
+              if (occupied[k]) { overlap = true; break; }
+            }
+            if (!overlap) {
+              for (let k = idx; k < idx + w.length; k++) occupied[k] = 1;
+              const ctxStart = Math.max(0, idx - 5);
+              const ctxEnd = Math.min(body.length, idx + w.length + 5);
+              hits.push({
+                word: w,
+                start: idx,
+                end: idx + w.length,
+                ctx: body.slice(ctxStart, ctxEnd).replace(/\s+/g, '')
+              });
+            }
+            idx += w.length;
+          }
+        }
+        hits.sort((a, b) => a.start - b.start);
+
+        const box = $('checkContent');
+        box.innerHTML = '';
+
+        const r1 = document.createElement('div');
+        r1.className = 'check-row';
+        r1.textContent = `番茄正文计字 ${stats.fanqie} 字 · 纯文字 ${stats.pure} 字 · 千字“的”密度 ${density}`;
+        box.appendChild(r1);
+
+        const r2 = document.createElement('div');
+        r2.className = 'check-row';
+        r2.textContent = quoteEnd
+          ? `章末对话收尾：正常（${lastLine.slice(-22)}）`
+          : `章末非引号收尾：请核对末句（${lastLine.slice(-22) || '空'}）`;
+        box.appendChild(r2);
+
+        const r3 = document.createElement('div');
+        r3.className = 'check-row';
+        if (!hits.length) {
+          r3.textContent = '霉味警告词扫描：全部 0 命中';
+        } else {
+          const label = document.createElement('div');
+          label.textContent = `霉味警告词命中 ${hits.length} 处（点击直达正文）：`;
+          r3.appendChild(label);
+          hits.forEach(h => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'hit-link';
+            btn.textContent = `${h.word} · …${h.ctx}…`;
+            btn.onclick = () => jumpToRange(h.start, h.end);
+            r3.appendChild(btn);
+          });
+        }
+        box.appendChild(r3);
+      }
+
+      // ---------- 本地防丢草稿缓存 ----------
+      function currentChapter() {
+        return chapters[currentIdx] || null;
+      }
+
+      function fullTextOf(title, body) {
+        return (title || '').trim() + '\n\n' + (body || '').trim();
+      }
+
+      function isChapterDirty(ch) {
+        if (!ch) return false;
+        const cur = fullTextOf(titleInput.value, bodyEditor.value);
+        const base = fullTextOf(ch.title, ch.body);
+        return cur !== base;
+      }
+
+      function persistLocalDraft() {
+        const ch = currentChapter();
+        if (!ch) return;
+        const curTitle = titleInput.value;
+        const curBody = bodyEditor.value;
+        const dirty = fullTextOf(curTitle, curBody) !== fullTextOf(ch.title, ch.body);
+        try {
+          if (dirty) {
+            localStorage.setItem(LS_DRAFT_PREFIX + ch.n, JSON.stringify({
+              baseSha: ch.sha256,
+              title: curTitle,
+              body: curBody,
+              savedAt: Date.now()
+            }));
+            $('syncBadge').textContent = '手机本地已自动保存 · 待回传 Mac';
+            if (tg && typeof tg.enableClosingConfirmation === 'function') tg.enableClosingConfirmation();
+          } else {
+            localStorage.removeItem(LS_DRAFT_PREFIX + ch.n);
+            $('syncBadge').textContent = ch.status === 'final' ? '已定稿（与 Mac 一致）' : '审稿台初稿（与 Mac 一致）';
+            if (tg && typeof tg.disableClosingConfirmation === 'function') tg.disableClosingConfirmation();
+          }
+        } catch (_) {}
+      }
+
+      function loadChapterIntoEditor(idx) {
+        if (idx < 0 || idx >= chapters.length) return;
+        currentIdx = idx;
+        chapterSelect.value = String(idx);
+        const ch = chapters[idx];
+        let t = ch.title;
+        let b = ch.body;
+        let restored = false;
+
+        try {
+          const raw = localStorage.getItem(LS_DRAFT_PREFIX + ch.n);
+          if (raw) {
+            const saved = JSON.parse(raw);
+            if (saved && saved.baseSha === ch.sha256 && typeof saved.body === 'string') {
+              t = saved.title || t;
+              b = saved.body;
+              restored = fullTextOf(t, b) !== fullTextOf(ch.title, ch.body);
+            }
+          }
+        } catch (_) {}
+
+        titleInput.value = t;
+        bodyEditor.value = b;
+        $('reviewContent').textContent = ch.review || '本章暂无独立审稿报告。';
+        $('syncBadge').textContent = restored
+          ? '已恢复手机未提交修改'
+          : (ch.status === 'final' ? '已定稿（与 Mac 一致）' : '审稿台初稿（与 Mac 一致）');
+
+        resetHistory();
+        renderMirrorAndCounts();
+      }
+
+      // ---------- WebCrypto 加解密与压缩 ----------
+      function b64UrlToBytes(b64url) {
+        const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '');
+        const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+        const bin = atob(b64 + pad);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+
+      function bytesToB64Url(bytes) {
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      async function hmacSha256(keyBytes, dataBytes) {
+        const key = await crypto.subtle.importKey(
+          'raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+        );
+        const sig = await crypto.subtle.sign('HMAC', key, dataBytes);
+        return new Uint8Array(sig);
+      }
+
+      async function sha256Hex(str) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+
+      async function deflateRaw(bytes) {
+        const cs = new CompressionStream('deflate-raw');
+        const writer = cs.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        const chunks = [];
+        const reader = cs.readable.getReader();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+        }
+        const total = chunks.reduce((s, c) => s + c.length, 0);
+        const out = new Uint8Array(total);
+        let off = 0;
+        for (const c of chunks) { out.set(c, off); off += c.length; }
+        return out;
+      }
+
+      async function inflateRaw(bytes) {
+        const ds = new DecompressionStream('deflate-raw');
+        const writer = ds.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        const chunks = [];
+        const reader = ds.readable.getReader();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+        }
+        const total = chunks.reduce((s, c) => s + c.length, 0);
+        const out = new Uint8Array(total);
+        let off = 0;
+        for (const c of chunks) { out.set(c, off); off += c.length; }
+        return out;
+      }
+
+      async function decryptBundle(b64Blob, b64Key) {
+        const master = b64UrlToBytes(b64Key);
+        if (master.length !== 32) throw new Error('密钥长度无效');
+        const raw = b64UrlToBytes(b64Blob);
+        if (raw.length < 49) throw new Error('加密数据包不完整');
+
+        const nonce = raw.slice(0, 16);
+        const tag = raw.slice(16, 48);
+        const ct = raw.slice(48);
+
+        const encInfo = new TextEncoder().encode('zj-enc-v1');
+        const macInfo = new TextEncoder().encode('zj-mac-v1');
+        const kEnc = await hmacSha256(master, encInfo);
+        const kMac = await hmacSha256(master, macInfo);
+
+        const macInput = new Uint8Array(16 + ct.length);
+        macInput.set(nonce, 0);
+        macInput.set(ct, 16);
+        const expectedTag = await hmacSha256(kMac, macInput);
+
+        let diff = 0;
+        for (let i = 0; i < 32; i++) diff |= (tag[i] ^ expectedTag[i]);
+        if (diff !== 0) throw new Error('数据包校验未通过，请从机器人重新打开');
+
+        const ptComp = new Uint8Array(ct.length);
+        const blocks = Math.ceil(ct.length / 32);
+        const ctrBuf = new Uint8Array(20);
+        ctrBuf.set(nonce, 0);
+
+        for (let b = 0; b < blocks; b++) {
+          ctrBuf[16] = (b >>> 24) & 0xff;
+          ctrBuf[17] = (b >>> 16) & 0xff;
+          ctrBuf[18] = (b >>> 8) & 0xff;
+          ctrBuf[19] = b & 0xff;
+          const ks = await hmacSha256(kEnc, ctrBuf);
+          const base = b * 32;
+          const lim = Math.min(32, ct.length - base);
+          for (let i = 0; i < lim; i++) {
+            ptComp[base + i] = ct[base + i] ^ ks[i];
+          }
+        }
+
+        const jsonBytes = await inflateRaw(ptComp);
+        return JSON.parse(new TextDecoder().decode(jsonBytes));
+      }
+
+      // ---------- 段落 + 字符级精确差分编码 ----------
+      function splitKeepLines(s) {
+        const out = [];
+        let last = 0;
+        for (let i = 0; i < s.length; i++) {
+          if (s[i] === '\n') {
+            out.push(s.slice(last, i + 1));
+            last = i + 1;
+          }
+        }
+        if (last < s.length) out.push(s.slice(last));
+        return out;
+      }
+
+      function buildDiffOps(orig, edited) {
+        if (orig === edited) return [[orig.length]];
+        const a = splitKeepLines(orig);
+        const b = splitKeepLines(edited);
+        const n = a.length;
+        const m = b.length;
+
+        // LCS 表（章节约 120-250 行，耗时 < 1ms）
+        const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+        for (let i = n - 1; i >= 0; i--) {
+          for (let j = m - 1; j >= 0; j--) {
+            dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+          }
+        }
+
+        const rawOps = [];
+        const pushKeep = len => {
+          if (len <= 0) return;
+          const last = rawOps[rawOps.length - 1];
+          if (last && last.length === 1) last[0] += len;
+          else rawOps.push([len]);
+        };
+        const pushReplace = (oldStr, newStr) => {
+          if (oldStr === newStr) { pushKeep(oldStr.length); return; }
+          let pre = 0;
+          const minL = Math.min(oldStr.length, newStr.length);
+          while (pre < minL && oldStr.charCodeAt(pre) === newStr.charCodeAt(pre)) pre++;
+          let suf = 0;
+          while (
+            suf < (minL - pre) &&
+            oldStr.charCodeAt(oldStr.length - 1 - suf) === newStr.charCodeAt(newStr.length - 1 - suf)
+          ) suf++;
+
+          if (pre > 0) pushKeep(pre);
+          const delLen = oldStr.length - pre - suf;
+          const insStr = newStr.slice(pre, newStr.length - suf);
+          if (delLen > 0 || insStr.length > 0) {
+            if (insStr.length > 0) rawOps.push([0, delLen, insStr]);
+            else rawOps.push([0, delLen]);
+          }
+          if (suf > 0) pushKeep(suf);
+        };
+
+        let i = 0, j = 0;
+        let delBuf = '', insBuf = '';
+        const flushHunk = () => {
+          if (delBuf || insBuf) {
+            pushReplace(delBuf, insBuf);
+            delBuf = '';
+            insBuf = '';
+          }
+        };
+
+        while (i < n && j < m) {
+          if (a[i] === b[j]) {
+            flushHunk();
+            pushKeep(a[i].length);
+            i++; j++;
+          } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+            delBuf += a[i++];
+          } else {
+            insBuf += b[j++];
+          }
+        }
+        while (i < n) delBuf += a[i++];
+        while (j < m) insBuf += b[j++];
+        flushHunk();
+
+        // 本地回放校验（100% 逐字符一致才放行）
+        let pos = 0;
+        let check = '';
+        for (const op of rawOps) {
+          if (op[0] > 0) {
+            check += orig.slice(pos, pos + op[0]);
+            pos += op[0];
+          } else {
+            pos += op[1];
+            if (op.length > 2) check += op[2];
+          }
+        }
+        if (check !== edited) throw new Error('差分自检未通过');
+        return rawOps;
+      }
+
+      // ---------- 回传 Mac（暂存 / 定稿） ----------
+      function openModal(title, desc, buttons) {
+        $('modalTitle').textContent = title;
+        $('modalDesc').textContent = desc;
+        const box = $('modalActions');
+        box.innerHTML = '';
+        buttons.forEach(b => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'action-btn' + (b.primary ? ' primary' : '');
+          btn.textContent = b.label;
+          btn.onclick = b.onClick;
+          box.appendChild(btn);
+        });
+        $('confirmModal').classList.add('open');
+      }
+
+      function closeModal() {
+        $('confirmModal').classList.remove('open');
+      }
+
+      async function sendBackToMac(mode) {
+        const ch = currentChapter();
+        if (!ch) return;
+        const cleanTitle = titleInput.value.trim();
+        const cleanBody = bodyEditor.value.trim();
+        if (!cleanTitle || !cleanBody) {
+          showToast('标题和正文不能为空');
+          return;
+        }
+        const baseFull = fullTextOf(ch.title, ch.body);
+        const finalFull = fullTextOf(cleanTitle, cleanBody);
+        const baseSha = (await sha256Hex(baseFull)).slice(0, 16);
+        const finalSha = (await sha256Hex(finalFull)).slice(0, 24);
+        const ops = buildDiffOps(baseFull, finalFull);
+
+        const packet = {
+          v: 1,
+          m: mode,
+          n: ch.n,
+          b: baseSha,
+          s: finalSha,
+          ops
+        };
+        const comp = await deflateRaw(new TextEncoder().encode(JSON.stringify(packet)));
+        const wire = 'Z1:' + bytesToB64Url(comp);
+
+        if (tg && tg.initData && wire.length <= 4096) {
+          // 清理本地 dirty 标记，防止关闭弹窗拦截
+          if (typeof tg.disableClosingConfirmation === 'function') tg.disableClosingConfirmation();
+          try { localStorage.removeItem(LS_DRAFT_PREFIX + ch.n); } catch (_) {}
+          tg.sendData(wire);
+          return;
+        }
+
+        // 超长改写或浏览器直接打开时的兜底分享/下载
+        const fileName = `第${String(ch.n).padStart(2, '0')}章.md`;
+        const fileObj = new File([finalFull + '\n'], fileName, { type: 'text/markdown;charset=utf-8' });
+
+        openModal(
+          wire.length > 4096 ? '改写篇幅较大，走文件直传' : '发送回 Telegram 机器人',
+          `将本章保存或分享给 @ZhangJian_7K39_bot（附言 /final ${ch.n}）即可直写 Mac 正式目录。`,
+          [
+            { label: '取消', onClick: closeModal },
+            {
+              label: '复制全文',
+              onClick: async () => {
+                await navigator.clipboard.writeText(finalFull + '\n');
+                closeModal();
+                showToast('已复制全文');
+              }
+            },
+            {
+              label: (navigator.canShare && navigator.canShare({ files: [fileObj] })) ? '一键分享回聊天' : '下载 .md 文件',
+              primary: true,
+              onClick: async () => {
+                closeModal();
+                if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+                  try {
+                    await navigator.share({ files: [fileObj], title: cleanTitle, text: `/final ${ch.n}` });
+                    return;
+                  } catch (_) {}
+                }
+                const url = URL.createObjectURL(fileObj);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = fileName;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('已下载 ' + fileName);
+              }
+            }
+          ]
+        );
+      }
+
+      // ---------- 初始化拉取加密状态 ----------
+      function parseHashParams() {
+        const raw = (location.hash || '').replace(/^#/, '');
+        const params = new URLSearchParams(raw);
+        return {
+          key: params.get('k') || '',
+          ch: Number(params.get('ch') || 0),
+          demo: params.get('demo') === '1'
+        };
+      }
+
+      async function fetchEncryptedBlob() {
+        // 优先走 GitHub Contents API（绕过 Pages CDN 缓存，0 秒延迟获取最新稿）
+        try {
+          const apiRes = await fetch(`https://api.github.com/repos/${REPO}/contents/${STATE_PATH}`, {
+            cache: 'no-store',
+            headers: { 'Accept': 'application/vnd.github+json' }
+          });
+          if (apiRes.ok) {
+            const meta = await apiRes.json();
+            if (meta && meta.content) {
+              return atob(meta.content.replace(/\s+/g, '')).trim();
+            }
+          }
+        } catch (_) {}
+
+        const staticRes = await fetch(`./${STATE_PATH}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!staticRes.ok) throw new Error(`同步文件未就绪 (${staticRes.status})`);
+        return (await staticRes.text()).trim();
+      }
+
+      async function boot() {
+        try {
+          const savedFont = Number(localStorage.getItem(LS_FONT) || 18);
+          if (savedFont >= 15 && savedFont <= 26) setFontSize(savedFont, false);
+        } catch (_) {}
+
+        const hash = parseHashParams();
+        let key = hash.key;
+        if (key) {
+          try { localStorage.setItem(LS_KEY, key); } catch (_) {}
+        } else {
+          try { key = localStorage.getItem(LS_KEY) || ''; } catch (_) {}
+        }
+
+        // 本地测试支持（?local=1 或 #demo=1）
+        const urlParams = new URLSearchParams(location.search);
+        if (urlParams.get('local') === '1') {
+          const r = await fetch('./local_preview.json?t=' + Date.now(), { cache: 'no-store' });
+          const bundle = await r.json();
+          mountBundle(bundle, hash.ch);
+          return;
+        }
+
+        if (!key) {
+          $('syncBadge').textContent = '请从 Telegram 机器人底部【打开章间编辑台】进入';
+          bodyEditor.placeholder = '尚未检测到配对密钥。\n请在 Telegram 打开「章间写作」机器人，点击输入框下方的【✍️ 打开章间编辑台】按钮即可自动加载最新书稿。';
+          return;
+        }
+
+        try {
+          const blob = await fetchEncryptedBlob();
+          const bundle = await decryptBundle(blob, key);
+          mountBundle(bundle, hash.ch);
+        } catch (err) {
+          $('syncBadge').textContent = '加载失败：' + (err.message || '请稍后重试');
+        }
+      }
+
+      function mountBundle(bundle, targetChapterNum) {
+        chapters = Array.isArray(bundle.chapters) ? bundle.chapters : [];
+        if (!chapters.length) {
+          $('syncBadge').textContent = '当前暂无可编辑章节';
+          return;
+        }
+        chapterSelect.innerHTML = '';
+        chapters.forEach((ch, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          opt.textContent = `第${ch.n}章 · ${ch.status === 'final' ? '已定稿' : '初稿'}`;
+          chapterSelect.appendChild(opt);
+        });
+
+        const preferred = targetChapterNum || bundle.activeChapter || chapters[chapters.length - 1].n;
+        const foundIdx = chapters.findIndex(c => c.n === preferred);
+        loadChapterIntoEditor(foundIdx >= 0 ? foundIdx : chapters.length - 1);
+      }
+
+      // ---------- 事件绑定 ----------
+      chapterSelect.addEventListener('change', () => {
+        loadChapterIntoEditor(Number(chapterSelect.value));
+      });
+
+      const onEditInput = () => {
+        renderMirrorAndCounts();
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(persistLocalDraft, 160);
+        clearTimeout(historyTimer);
+        historyTimer = setTimeout(commitHistoryNow, 380);
+      };
+
+      bodyEditor.addEventListener('input', onEditInput);
+      titleInput.addEventListener('input', onEditInput);
+
+      $('btnFontDown').addEventListener('click', () => setFontSize(fontSize - 1));
+      $('btnFontUp').addEventListener('click', () => setFontSize(fontSize + 1));
+      $('btnFormat').addEventListener('click', autoTypeset);
+      $('btnUndo').addEventListener('click', undo);
+      $('btnRedo').addEventListener('click', redo);
+      $('tabReview').addEventListener('click', () => toggleDrawer('review'));
+      $('tabCheck').addEventListener('click', () => toggleDrawer('check'));
+      document.querySelectorAll('[data-close-drawer]').forEach(btn => {
+        btn.addEventListener('click', closeDrawers);
+      });
+
+      $('btnSaveDraft').addEventListener('click', () => {
+        const stats = analyzeBody(bodyEditor.value);
+        openModal(
+          '暂存回 Mac 审稿台',
+          `当前番茄计字 ${stats.fanqie.toLocaleString()} 字。将保存到 Mac 审稿台作为精修草稿，暂不写入正式章节目录。`,
+          [
+            { label: '取消', onClick: closeModal },
+            { label: '确认暂存', primary: true, onClick: () => { closeModal(); sendBackToMac('draft'); } }
+          ]
+        );
+      });
+
+      $('btnFinalize').addEventListener('click', () => {
+        const ch = currentChapter();
+        if (!ch) return;
+        const stats = analyzeBody(bodyEditor.value);
+        openModal(
+          `确认定稿《第${ch.n}章》`,
+          `当前番茄计字 ${stats.fanqie.toLocaleString()} 字。点击确认后将原样写入 Mac 的 chapters/第${String(ch.n).padStart(2, '0')}章.md。`,
+          [
+            { label: '继续修改', onClick: closeModal },
+            { label: '确认定稿并写入 Mac', primary: true, onClick: () => { closeModal(); sendBackToMac('final'); } }
+          ]
+        );
+      });
+
+      if (window.ResizeObserver) {
+        new ResizeObserver(() => {
+          cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(layoutMilestoneLines);
+        }).observe(editorStage);
+      } else {
+        window.addEventListener('resize', () => {
+          cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(layoutMilestoneLines);
+        });
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') persistLocalDraft();
+      });
+      window.addEventListener('pagehide', persistLocalDraft);
+
+      boot();
+    })();
+  </script>
+</body>
+</html>
