@@ -624,7 +624,10 @@
         <input class="title-input" id="titleInput" type="text" placeholder="第N章 章节标题" spellcheck="false">
         <div class="status-line">
           <span id="syncBadge">正在同步书稿…</span>
-          <span id="milestoneSummary">每 500 字标线</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">
+            <span id="milestoneSummary">每 500 字标线</span>
+            <button type="button" id="btnReloadRemote" style="border:0;background:transparent;color:var(--accent);font-family:inherit;font-size:13px;font-weight:600;padding:0;cursor:pointer;">↻ 同步最新</button>
+          </span>
         </div>
       </div>
 
@@ -1524,9 +1527,10 @@
       }
 
       async function fetchEncryptedBlob() {
-        // 优先走 GitHub Contents API（绕过 Pages CDN 缓存，0 秒延迟获取最新稿）
+        // 附带时间戳彻底绕过 iOS WKWebView NSURLCache 与 GitHub API 60s 缓存
+        const bust = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
         try {
-          const apiRes = await fetch(`https://api.github.com/repos/${REPO}/contents/${STATE_PATH}`, {
+          const apiRes = await fetch(`https://api.github.com/repos/${REPO}/contents/${STATE_PATH}?_=${bust}`, {
             cache: 'no-store',
             headers: { 'Accept': 'application/vnd.github+json' }
           });
@@ -1538,12 +1542,34 @@
           }
         } catch (_) {}
 
-        const staticRes = await fetch(`./${STATE_PATH}?t=${Date.now()}`, { cache: 'no-store' });
+        const staticRes = await fetch(`./${STATE_PATH}?_=${bust}`, { cache: 'no-store' });
         if (!staticRes.ok) throw new Error(`同步文件未就绪 (${staticRes.status})`);
         return (await staticRes.text()).trim();
       }
 
+      async function reloadFromRemote(showTip = false) {
+        if (!activeKey) return;
+        if (showTip) showToast('正在拉取最新章纲与书稿…');
+        try {
+          const prevCh = currentChapter() ? currentChapter().n : 0;
+          const blob = await fetchEncryptedBlob();
+          const bundle = await decryptBundle(blob, activeKey);
+          mountBundle(bundle, prevCh);
+          if (showTip) showToast('已同步 Mac 最新章纲与书稿');
+        } catch (err) {
+          if (showTip) showToast('拉取失败：' + (err.message || '请稍后重试'));
+        }
+      }
+
       async function boot() {
+        // 注销旧仓库遗留的 Service Worker，杜绝拦截缓存旧版页面或数据
+        if ('serviceWorker' in navigator) {
+          try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            for (const reg of regs) await reg.unregister();
+          } catch (_) {}
+        }
+
         try {
           const savedFont = Number(localStorage.getItem(LS_FONT) || 18);
           if (savedFont >= 15 && savedFont <= 26) setFontSize(savedFont, false);
@@ -1621,6 +1647,7 @@
       $('btnFontDown').addEventListener('click', () => setFontSize(fontSize - 1));
       $('btnFontUp').addEventListener('click', () => setFontSize(fontSize + 1));
       $('btnFormat').addEventListener('click', autoTypeset);
+      $('btnReloadRemote').addEventListener('click', () => reloadFromRemote(true));
       $('btnUndo').addEventListener('click', undo);
       $('btnRedo').addEventListener('click', redo);
       $('tabReview').addEventListener('click', () => toggleDrawer('review'));
@@ -1669,6 +1696,7 @@
 
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') persistLocalDraft();
+        else if (document.visibilityState === 'visible') reloadFromRemote(false);
       });
       window.addEventListener('pagehide', persistLocalDraft);
 
